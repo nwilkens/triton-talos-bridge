@@ -1,0 +1,9 @@
+version: v0.1.0
+metadata:
+  name: mdata-bridge
+  version: 0.1.0
+  author: nwilkens
+  description: Triton mdata-to-Talos gRPC bridge for CloudAPI-driven Kubernetes lifecycle management
+  compatibility:
+    talos:
+      version: ">= v1.12.0"

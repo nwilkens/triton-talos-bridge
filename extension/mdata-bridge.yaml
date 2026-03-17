@@ -1,0 +1,15 @@
+name: mdata-bridge
+container:
+  entrypoint: /usr/local/bin/mdata-bridge
+  mounts:
+    - source: /dev/ttyS1
+      destination: /dev/ttyS1
+      type: bind
+      options: ["rbind", "rw"]
+    - source: /system/run/machined/machine.sock
+      destination: /system/run/machined/machine.sock
+      type: bind
+      options: ["rbind", "ro"]
+depends:
+  - service: machined
+restart: always

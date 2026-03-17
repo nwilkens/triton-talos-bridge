@@ -1,0 +1,63 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/nwilkens/triton-talos-bridge/pkg/mdata"
+)
+
+func main() {
+	serialPath := flag.String("serial", mdata.DefaultSerialPath, "path to mdata serial device")
+	socketPath := flag.String("socket", "/system/run/machined/machine.sock", "path to Talos machined socket")
+	pollInterval := flag.Duration("poll", defaultPollInterval, "command poll interval")
+	statusInterval := flag.Duration("status", defaultStatusInterval, "status report interval")
+	flag.Parse()
+
+	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	}))
+	slog.SetDefault(logger)
+
+	slog.Info("starting mdata-bridge",
+		"serial", *serialPath,
+		"socket", *socketPath,
+		"poll_interval", pollInterval.String(),
+		"status_interval", statusInterval.String(),
+	)
+
+	mdataClient, err := mdata.NewSerialClient(*serialPath)
+	if err != nil {
+		slog.Error("failed to open mdata serial", "error", err)
+		os.Exit(1)
+	}
+	defer mdataClient.Close()
+
+	bridge := &Bridge{
+		mdata:          mdataClient,
+		socketPath:     *socketPath,
+		pollInterval:   *pollInterval,
+		statusInterval: *statusInterval,
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
+
+	go func() {
+		sig := <-sigCh
+		slog.Info("received signal, shutting down", "signal", sig)
+		cancel()
+	}()
+
+	if err := bridge.Run(ctx); err != nil {
+		slog.Error("bridge exited with error", "error", err)
+		os.Exit(1)
+	}
+}

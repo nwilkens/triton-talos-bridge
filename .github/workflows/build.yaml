@@ -60,8 +60,10 @@ jobs:
             nocloud \
             --system-extension-image ${{ env.EXTENSION_IMAGE }}:${{ needs.extension.outputs.version }}
 
-      - name: Decompress image
-        run: zstd -d _out/nocloud-amd64.raw.zst -o _out/nocloud-amd64.raw
+      - name: Fix permissions and decompress
+        run: |
+          sudo chown -R $USER _out/
+          zstd -d _out/nocloud-amd64.raw.zst -o _out/nocloud-amd64.raw
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

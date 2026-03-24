@@ -13,19 +13,27 @@ import (
 
 func main() {
 	serialPath := flag.String("serial", mdata.DefaultSerialPath, "path to mdata serial device")
-	socketPath := flag.String("socket", "/system/run/machined/machine.sock", "path to Talos machined socket")
+	talosconfigPath := flag.String("talosconfig", "/var/talosconfig", "path to talosconfig file")
+	endpoint := flag.String("endpoint", "127.0.0.1", "Talos apid endpoint")
 	pollInterval := flag.Duration("poll", defaultPollInterval, "command poll interval")
 	statusInterval := flag.Duration("status", defaultStatusInterval, "status report interval")
+	debug := flag.Bool("debug", false, "enable debug logging")
 	flag.Parse()
 
+	logLevel := slog.LevelInfo
+	if *debug {
+		logLevel = slog.LevelDebug
+	}
+
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
-		Level: slog.LevelInfo,
+		Level: logLevel,
 	}))
 	slog.SetDefault(logger)
 
 	slog.Info("starting mdata-bridge",
 		"serial", *serialPath,
-		"socket", *socketPath,
+		"talosconfig", *talosconfigPath,
+		"endpoint", *endpoint,
 		"poll_interval", pollInterval.String(),
 		"status_interval", statusInterval.String(),
 	)
@@ -38,10 +46,11 @@ func main() {
 	defer mdataClient.Close()
 
 	bridge := &Bridge{
-		mdata:          mdataClient,
-		socketPath:     *socketPath,
-		pollInterval:   *pollInterval,
-		statusInterval: *statusInterval,
+		mdata:           mdataClient,
+		talosconfigPath: *talosconfigPath,
+		endpoint:        *endpoint,
+		pollInterval:    *pollInterval,
+		statusInterval:  *statusInterval,
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

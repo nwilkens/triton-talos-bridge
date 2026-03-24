@@ -12,8 +12,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/nwilkens/triton-talos-bridge/pkg/mdata"
 	"github.com/siderolabs/talos/pkg/machinery/client"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 const (
@@ -43,11 +41,12 @@ type Result struct {
 
 // Bridge polls mdata for commands and dispatches them to Talos gRPC.
 type Bridge struct {
-	mdata          *mdata.Client
-	socketPath     string
-	pollInterval   time.Duration
-	statusInterval time.Duration
-	processed      map[string]bool // track processed command IDs
+	mdata           *mdata.Client
+	talosconfigPath string
+	endpoint        string
+	pollInterval    time.Duration
+	statusInterval  time.Duration
+	processed       map[string]bool // track processed command IDs
 }
 
 // Run starts the bridge poll loop and status reporter.
@@ -55,6 +54,9 @@ func (b *Bridge) Run(ctx context.Context) error {
 	b.processed = make(map[string]bool)
 
 	slog.Info("starting command poll loop")
+
+	// Self-test: verify mdata PUT/GET/DELETE work before entering main loop
+	b.mdataSelfTest()
 
 	pollTicker := time.NewTicker(b.pollInterval)
 	defer pollTicker.Stop()
@@ -235,10 +237,8 @@ func (b *Bridge) writeResult(cmdID string, result Result) error {
 
 func (b *Bridge) newTalosClient(ctx context.Context) (*client.Client, error) {
 	return client.New(ctx,
-		client.WithUnixSocket(b.socketPath),
-		client.WithGRPCDialOptions(
-			grpc.WithTransportCredentials(insecure.NewCredentials()),
-		),
+		client.WithConfigFromFile(b.talosconfigPath),
+		client.WithEndpoints(b.endpoint),
 	)
 }
 
@@ -262,4 +262,40 @@ func (b *Bridge) pruneProcessed() {
 // newCommandID generates a UUIDv7 for command ordering.
 func newCommandID() string {
 	return uuid.Must(uuid.NewV7()).String()
+}
+
+// mdataSelfTest exercises PUT/GET/DELETE to verify the mdata protocol works.
+func (b *Bridge) mdataSelfTest() {
+	const testKey = "triton:k8s:selftest"
+	const testValue = "mdata-bridge-ok"
+
+	slog.Info("mdata: self-test starting")
+
+	// Test PUT
+	if err := b.mdata.Put(testKey, testValue); err != nil {
+		slog.Error("mdata: self-test PUT failed", "error", err)
+		return
+	}
+	slog.Info("mdata: self-test PUT ok")
+
+	// Test GET
+	got, err := b.mdata.Get(testKey)
+	if err != nil {
+		slog.Error("mdata: self-test GET failed", "error", err)
+		return
+	}
+	if got != testValue {
+		slog.Error("mdata: self-test GET mismatch", "expected", testValue, "got", got)
+		return
+	}
+	slog.Info("mdata: self-test GET ok")
+
+	// Test DELETE (cleanup)
+	if err := b.mdata.Delete(testKey); err != nil {
+		slog.Warn("mdata: self-test DELETE failed", "error", err)
+		return
+	}
+	slog.Info("mdata: self-test DELETE ok")
+
+	slog.Info("mdata: self-test passed — PUT/GET/DELETE all working")
 }

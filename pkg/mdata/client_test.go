@@ -93,8 +93,18 @@ func TestEncodeFrame(t *testing.T) {
 		t.Errorf("command: got %q, want %q", f.Status, "GET")
 	}
 
-	if f.Payload != "mykey" {
-		t.Errorf("payload: got %q, want %q", f.Payload, "mykey")
+	// Payload should be base64-encoded in the frame
+	expectedB64 := base64.StdEncoding.EncodeToString([]byte("mykey"))
+	if f.Payload != expectedB64 {
+		t.Errorf("payload: got %q, want %q", f.Payload, expectedB64)
+	}
+
+	decoded, err := DecodePayload(f.Payload)
+	if err != nil {
+		t.Fatalf("decode payload: %v", err)
+	}
+	if decoded != "mykey" {
+		t.Errorf("decoded payload: got %q, want %q", decoded, "mykey")
 	}
 }
 
@@ -123,15 +133,59 @@ func TestDecodeFrame_LengthMismatch(t *testing.T) {
 }
 
 func TestEncodePutPayload(t *testing.T) {
+	// Per spec 5.4.1: key and value are separately base64-encoded,
+	// separated by a space.
 	payload := EncodePutPayload("mykey", "myvalue")
-	decoded, err := base64.StdEncoding.DecodeString(payload)
-	if err != nil {
-		t.Fatalf("base64 decode: %v", err)
+
+	// The inner payload should be: b64("mykey") + " " + b64("myvalue")
+	parts := strings.Split(payload, " ")
+	if len(parts) != 2 {
+		t.Fatalf("PUT payload should have 2 space-separated parts, got %d: %q", len(parts), payload)
 	}
 
-	expected := "mykey\nmyvalue"
-	if string(decoded) != expected {
-		t.Errorf("PUT payload: got %q, want %q", string(decoded), expected)
+	decodedKey, err := base64.StdEncoding.DecodeString(parts[0])
+	if err != nil {
+		t.Fatalf("decode key: %v", err)
+	}
+	if string(decodedKey) != "mykey" {
+		t.Errorf("key: got %q, want %q", string(decodedKey), "mykey")
+	}
+
+	decodedValue, err := base64.StdEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatalf("decode value: %v", err)
+	}
+	if string(decodedValue) != "myvalue" {
+		t.Errorf("value: got %q, want %q", string(decodedValue), "myvalue")
+	}
+}
+
+func TestEncodePutPayload_FrameEncoding(t *testing.T) {
+	// Verify the full PUT frame: inner payload gets outer-base64-encoded by EncodeFrame
+	innerPayload := EncodePutPayload("testkey", "testval")
+	frame := EncodeFrame("aabb0011", "PUT", innerPayload)
+
+	f, err := DecodeFrame(strings.TrimSpace(string(frame)))
+	if err != nil {
+		t.Fatalf("decode frame: %v", err)
+	}
+
+	// The frame payload is the outer base64 encoding
+	outerDecoded, err := DecodePayload(f.Payload)
+	if err != nil {
+		t.Fatalf("decode outer payload: %v", err)
+	}
+
+	// The decoded outer payload should be: b64("testkey") + " " + b64("testval")
+	parts := strings.Split(outerDecoded, " ")
+	if len(parts) != 2 {
+		t.Fatalf("decoded PUT payload should have 2 parts, got %d: %q", len(parts), outerDecoded)
+	}
+
+	key, _ := base64.StdEncoding.DecodeString(parts[0])
+	val, _ := base64.StdEncoding.DecodeString(parts[1])
+	if string(key) != "testkey" || string(val) != "testval" {
+		t.Errorf("got key=%q val=%q, want testkey/testval", key, val)
 	}
 }
 
@@ -209,8 +263,19 @@ func TestProtocol_FrameRoundTrip(t *testing.T) {
 				t.Errorf("command: got %q, want %q", f.Status, tc.command)
 			}
 
-			if f.Payload != tc.payload {
-				t.Errorf("payload: got %q, want %q", f.Payload, tc.payload)
+			if tc.payload == "" {
+				if f.Payload != "" {
+					t.Errorf("payload: got %q, want empty", f.Payload)
+				}
+			} else {
+				// Payload is base64-encoded in the frame; decode and verify
+				decoded, err := DecodePayload(f.Payload)
+				if err != nil {
+					t.Fatalf("decode payload: %v", err)
+				}
+				if decoded != tc.payload {
+					t.Errorf("decoded payload: got %q, want %q", decoded, tc.payload)
+				}
 			}
 		})
 	}

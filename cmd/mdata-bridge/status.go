@@ -5,10 +5,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"time"
-
-	"github.com/siderolabs/talos/pkg/machinery/client"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 // NodeStatus is the periodic status report written to triton:k8s:status.
@@ -47,12 +43,7 @@ func (b *Bridge) collectStatus(ctx context.Context) NodeStatus {
 		Updated: time.Now().UTC(),
 	}
 
-	c, err := client.New(ctx,
-		client.WithUnixSocket(b.socketPath),
-		client.WithGRPCDialOptions(
-			grpc.WithTransportCredentials(insecure.NewCredentials()),
-		),
-	)
+	c, err := b.newTalosClient(ctx)
 	if err != nil {
 		slog.Warn("status: failed to connect to Talos", "error", err)
 		status.Phase = "unreachable"

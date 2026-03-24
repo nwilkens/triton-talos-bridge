@@ -33,10 +33,14 @@ func crc32Hex(data string) string {
 }
 
 // EncodeFrame builds a V2 protocol frame.
+// The payload is base64-encoded per the V2 spec (section 4.3):
+// the Payload field "must be BASE64-encoded so that its representation
+// does not contain any invalid characters."
 func EncodeFrame(reqID, command, payload string) []byte {
 	body := reqID + " " + command
 	if payload != "" {
-		body += " " + payload
+		b64Payload := base64.StdEncoding.EncodeToString([]byte(payload))
+		body += " " + b64Payload
 	}
 
 	c := crc32Hex(body)
@@ -102,9 +106,14 @@ func DecodeFrame(line string) (*ParsedFrame, error) {
 }
 
 // EncodePutPayload encodes a key+value pair for PUT commands.
-// PUT payload is base64(key + "\n" + value).
+// Per spec section 5.4.1: "Each of the key and value are separately
+// BASE64-encoded, and separated by a single space. This concatenated
+// string is then, itself, BASE64-encoded as part of the regular
+// framing process."
+// EncodeFrame applies the outer (frame-level) base64 encoding.
 func EncodePutPayload(key, value string) string {
-	return base64.StdEncoding.EncodeToString([]byte(key + "\n" + value))
+	return base64.StdEncoding.EncodeToString([]byte(key)) +
+		" " + base64.StdEncoding.EncodeToString([]byte(value))
 }
 
 // DecodePayload decodes a base64-encoded response payload.

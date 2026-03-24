@@ -1,6 +1,8 @@
 name: mdata-bridge
 container:
   entrypoint: /usr/local/bin/mdata-bridge
+  args:
+    - --debug
   mounts:
     - source: /dev/ttyS1
       destination: /dev/ttyS1
@@ -8,12 +10,12 @@ container:
       options:
         - rbind
         - rw
-    - source: /system/run/machined/machine.sock
-      destination: /system/run/machined/machine.sock
+    - source: /var
+      destination: /var
       type: bind
       options:
         - rbind
         - ro
 depends:
-  - service: machined
+  - service: apid
 restart: always

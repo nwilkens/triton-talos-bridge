@@ -12,6 +12,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/nwilkens/triton-talos-bridge/pkg/mdata"
 	"github.com/siderolabs/talos/pkg/machinery/client"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 )
 
 const (
@@ -41,12 +44,11 @@ type Result struct {
 
 // Bridge polls mdata for commands and dispatches them to Talos gRPC.
 type Bridge struct {
-	mdata           *mdata.Client
-	talosconfigPath string
-	endpoint        string
-	pollInterval    time.Duration
-	statusInterval  time.Duration
-	processed       map[string]bool // track processed command IDs
+	mdata          *mdata.Client
+	socketPath     string
+	pollInterval   time.Duration
+	statusInterval time.Duration
+	processed      map[string]bool // track processed command IDs
 }
 
 // Run starts the bridge poll loop and status reporter.
@@ -235,10 +237,37 @@ func (b *Bridge) writeResult(cmdID string, result Result) error {
 	return b.mdata.Put(resultKey, string(data))
 }
 
+// roleInjector returns a gRPC unary interceptor that sets the talos-role
+// metadata header on every outgoing request. Machined's MetadataOnly
+// injector reads this header to determine the caller's roles.
+func roleInjector(roles string) grpc.UnaryClientInterceptor {
+	return func(ctx context.Context, method string, req, reply interface{},
+		cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption,
+	) error {
+		ctx = metadata.AppendToOutgoingContext(ctx, "talos-role", roles)
+		return invoker(ctx, method, req, reply, cc, opts...)
+	}
+}
+
+// streamRoleInjector returns a gRPC stream interceptor that sets the
+// talos-role metadata header on every outgoing stream.
+func streamRoleInjector(roles string) grpc.StreamClientInterceptor {
+	return func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn,
+		method string, streamer grpc.Streamer, opts ...grpc.CallOption,
+	) (grpc.ClientStream, error) {
+		ctx = metadata.AppendToOutgoingContext(ctx, "talos-role", roles)
+		return streamer(ctx, desc, cc, method, opts...)
+	}
+}
+
 func (b *Bridge) newTalosClient(ctx context.Context) (*client.Client, error) {
 	return client.New(ctx,
-		client.WithConfigFromFile(b.talosconfigPath),
-		client.WithEndpoints(b.endpoint),
+		client.WithUnixSocket(b.socketPath),
+		client.WithGRPCDialOptions(
+			grpc.WithTransportCredentials(insecure.NewCredentials()),
+			grpc.WithUnaryInterceptor(roleInjector("os:admin")),
+			grpc.WithStreamInterceptor(streamRoleInjector("os:admin")),
+		),
 	)
 }
 

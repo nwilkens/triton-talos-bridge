@@ -13,8 +13,7 @@ import (
 
 func main() {
 	serialPath := flag.String("serial", mdata.DefaultSerialPath, "path to mdata serial device")
-	talosconfigPath := flag.String("talosconfig", "/var/talosconfig", "path to talosconfig file")
-	endpoint := flag.String("endpoint", "127.0.0.1", "Talos apid endpoint")
+	socketPath := flag.String("socket", "/system/run/machined/machine.sock", "path to Talos machined socket")
 	pollInterval := flag.Duration("poll", defaultPollInterval, "command poll interval")
 	statusInterval := flag.Duration("status", defaultStatusInterval, "status report interval")
 	debug := flag.Bool("debug", false, "enable debug logging")
@@ -32,8 +31,7 @@ func main() {
 
 	slog.Info("starting mdata-bridge",
 		"serial", *serialPath,
-		"talosconfig", *talosconfigPath,
-		"endpoint", *endpoint,
+		"socket", *socketPath,
 		"poll_interval", pollInterval.String(),
 		"status_interval", statusInterval.String(),
 	)
@@ -46,11 +44,10 @@ func main() {
 	defer mdataClient.Close()
 
 	bridge := &Bridge{
-		mdata:           mdataClient,
-		talosconfigPath: *talosconfigPath,
-		endpoint:        *endpoint,
-		pollInterval:    *pollInterval,
-		statusInterval:  *statusInterval,
+		mdata:          mdataClient,
+		socketPath:     *socketPath,
+		pollInterval:   *pollInterval,
+		statusInterval: *statusInterval,
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

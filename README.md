@@ -11,42 +11,15 @@ Triton CloudAPI needs to bootstrap, upgrade, and manage Talos-based Kubernetes c
 Triton's `mdata` protocol provides a host-to-guest communication channel over a virtual serial port (`/dev/ttyS1`). CloudAPI can read/write VM metadata keys through the hypervisor. The bridge runs inside the Talos VM, polls mdata for commands, translates them to local Talos gRPC calls, and writes results back.
 
 ```
-CloudAPI ──► mdata SET/GET ──► SmartOS hypervisor ──► serial /dev/ttyS1 ──► mdata-bridge ──► Talos apid gRPC (mTLS)
+CloudAPI ──► mdata SET/GET ──► SmartOS hypervisor ──► serial /dev/ttyS1 ──► mdata-bridge ──► Talos machined gRPC
 ```
-
-## Prerequisites
-
-The mdata-bridge extension connects to the local apid service via mTLS. This
-requires a talosconfig file to be present on the node at
-`/var/etc/talos/talosconfig`. Deliver it via a `machine.files` patch in the
-machine configuration:
-
-```yaml
-machine:
-  files:
-    - content: |
-        context: local
-        contexts:
-          local:
-            endpoints:
-              - 127.0.0.1
-            ca: <base64-encoded CA cert>
-            crt: <base64-encoded client cert>
-            key: <base64-encoded client key>
-      permissions: 0o600
-      path: /var/etc/talos/talosconfig
-      op: create
-```
-
-Generate the talosconfig during cluster provisioning (e.g. `talosctl gen config`
-produces the client credentials).
 
 ## Deployment Flow
 
 The intended end-to-end flow for automated Kubernetes on Triton:
 
 1. **CloudAPI** (or a backend k8s-api service) generates control plane and worker machine configs with certs
-2. **Provisions instances** via `vmadm create` with machine config in `customer_metadata["cloud-init:user-data"]` (nocloud), including a `machine.files` patch that delivers the talosconfig
+2. **Provisions instances** via `vmadm create` with machine config in `customer_metadata["cloud-init:user-data"]` (nocloud)
 3. **Uses mdata-bridge** for post-boot operations: bootstrapping etcd, upgrades, health checks, kubeconfig retrieval
 4. **CloudAPI acts as the bridge** between external consumers and the Kubernetes API, similar to how VMAPI mediates VM operations — no direct network access to nodes required
 
@@ -263,7 +236,7 @@ triton-talos-bridge/
 │   └── client_test.go      # Protocol unit tests
 ├── extension/              # Talos system extension packaging
 │   ├── manifest.yaml       # Extension metadata (v1alpha1)
-│   └── mdata-bridge.yaml   # Service spec (depends on apid)
+│   └── mdata-bridge.yaml   # Service spec (depends on machined)
 ├── Dockerfile              # Multi-stage: Go build + extension image
 ├── Makefile
 └── .github/workflows/
@@ -301,3 +274,10 @@ go test -v ./pkg/mdata/...
 - On the host side, the hypervisor connects to `<zoneroot>/root/tmp/vm.ttyb`
 - The V2 protocol uses CRC32 integrity checks and request ID matching
 - Baud rate (9600) is irrelevant for virtual serial but matches the upstream mdata-client convention
+
+### Status using talosctl
+
+```
+talosctl --nodes $IP --endpoints $IP --talosconfig=talosconfig services ext-mdata-bridge
+talosctl --nodes $IP --endpoints $IP --talosconfig=talosconfig logs ext-mdata-bridge
+```

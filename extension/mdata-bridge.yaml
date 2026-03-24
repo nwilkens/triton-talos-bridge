@@ -10,12 +10,12 @@ container:
       options:
         - rbind
         - rw
-    - source: /var
-      destination: /var
+    - source: /system/run/machined/machine.sock
+      destination: /system/run/machined/machine.sock
       type: bind
       options:
         - rbind
         - ro
 depends:
-  - service: apid
+  - service: machined
 restart: always
